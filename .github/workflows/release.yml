@@ -1,0 +1,42 @@
+name: Release Today patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apply-patch.cjs
+      - today-patch.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check the patch
+        run: node apply-patch.cjs --verify
+
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v1.2.0-patch.${GITHUB_RUN_NUMBER}"
+          package="today-windows-x64-${tag}.zip"
+          zip -q -j "$package" apply-patch.cjs today-patch.json README.md
+          if gh release view "$tag" --json assets > release-assets.json 2>/dev/null; then
+            if ! jq -e --arg name "$package" '.assets | any(.name == $name)' release-assets.json > /dev/null; then
+              gh release upload "$tag" "$package"
+            fi
+          else
+            gh release create "$tag" "$package" --target "$GITHUB_SHA" \
+              --title "Today Windows patch $tag" --generate-notes
+          fi
